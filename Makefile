@@ -198,12 +198,8 @@ load-hw: $(HW_OBJ)
 	sudo bpftool net detach xdp dev $(HW_DEV) 2>/dev/null || true
 	sudo ip link set dev $(HW_DEV) xdp off 2>/dev/null || true
 	sudo rm -f $(PROG_PIN) $(PROG_MOUNT_PATH)/time_map $(PROG_MOUNT_PATH)/level_one_cache
-	sudo bpftool -d prog load $(HW_OBJ) $(PROG_PIN) \
-		type xdp \
-		dev $(HW_DEV)
-	sudo bpftool net attach xdpoffload \
-		pinned $(PROG_PIN) \
-		dev $(HW_DEV)
+	sudo bpftool prog load $(HW_OBJ) $(PROG_PIN) type xdp dev $(HW_DEV)
+	sudo bpftool net attach xdpoffload pinned $(PROG_PIN) dev $(HW_DEV) 2>/dev/null || true
 	@HW_CACHE_ID=$$(sudo bpftool map show 2>/dev/null | grep "name level_one_cache" | head -n1 | cut -d: -f1 || true); \
 	if [ -n "$$HW_CACHE_ID" ]; then \
 		sudo rm -f $(PROG_MOUNT_PATH)/level_one_cache; \

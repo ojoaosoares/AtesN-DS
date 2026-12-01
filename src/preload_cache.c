@@ -169,7 +169,7 @@ static int preload_hw(const char *trace_file, uint32_t ttl) {
 
         uint32_t h = hash_domain_name(domain);
         uint32_t ip = get_synthetic_ip(h);
-        uint32_t entry_ttl = (n_parsed >= 2) ? file_ttl : ((ttl >= 5) ? (ttl - 2 + (h % 5)) : ttl);
+        uint32_t entry_ttl = (ttl >= 300) ? ttl : ((n_parsed >= 2) ? file_ttl : ((ttl >= 5) ? (ttl - 2 + (h % 5)) : ttl));
 
         struct a_record_hw rec = {
             .timestamp = now + entry_ttl,
@@ -237,7 +237,7 @@ static int preload_driver(const char *trace_file, uint32_t ttl) {
 
         uint32_t h = hash_domain_name(domain);
         uint32_t ip = get_synthetic_ip(h);
-        uint32_t entry_ttl = (n_parsed >= 2) ? file_ttl : ((ttl >= 5) ? (ttl - 2 + (h % 5)) : ttl);
+        uint32_t entry_ttl = (ttl >= 300) ? ttl : ((n_parsed >= 2) ? file_ttl : ((ttl >= 5) ? (ttl - 2 + (h % 5)) : ttl));
 
         struct a_record_sw rec = {
             .timestamp = mono_now + entry_ttl,

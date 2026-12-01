@@ -310,6 +310,8 @@ int main(int argc, char *argv[]) {
     if (g_ctx.ringbuf_map_fd >= 0) close(g_ctx.ringbuf_map_fd);
     if (g_ctx.resolver_ringbuf_fd >= 0) close(g_ctx.resolver_ringbuf_fd);
 
+    printf("[FINAL STATS] Ingested: %lu | Evictions: %lu | Remaining: %lu\n",
+           g_ctx.total_ingested, g_ctx.total_passive_evicted, g_ctx.wheel ? g_ctx.wheel->total_entries : 0);
     printf("Graceful shutdown complete.\n");
     return 0;
 }

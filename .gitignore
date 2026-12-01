@@ -65,7 +65,6 @@ responses/
 *RESPONSE*.md
 
 # LaTeX documents, templates, packages, bibliographies, and build artifacts
-*.tex
 *.bib
 *.cls
 *.sty

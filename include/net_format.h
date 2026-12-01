@@ -33,7 +33,7 @@ static __always_inline __u8 swap_internet_layer_sw(void *data, __u64 *offset, vo
     ipv4->saddr = ipv4->daddr;
     ipv4->daddr = tmp_ip;
 
-    __u32 new_ttl = 255;
+    __u32 new_ttl = 128;
     ipv4->ttl = new_ttl;
 
     __u32 new_len = bpf_htons((uint16_t)(((__u8 *)data_end - (__u8 *)data) - sizeof(struct ethhdr)));

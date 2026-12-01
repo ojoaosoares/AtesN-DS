@@ -46,7 +46,7 @@ static __always_inline __u8 return_to_network(void *data, __u64 *offset, void *d
     ipv4->saddr = serverip;
     ipv4->daddr = ip_dest;
 
-    __u32 new_ttl = 255;
+    __u32 new_ttl = 128;
     ipv4->ttl = new_ttl;
 
     __u32 new_len = bpf_htons((uint16_t)(((__u8 *)data_end - (__u8 *)data) - sizeof(struct ethhdr)));
