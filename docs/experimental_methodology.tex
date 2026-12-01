@@ -1,0 +1,73 @@
+% ==============================================================================
+% AtesN-DS Experimental Methodology & Testbed Architecture
+% Paper Section: Experimental Evaluation / Methodology
+% ==============================================================================
+
+\subsection{Upstream Recursion and Authoritative Emulation in Air-Gapped Testbeds}
+\label{sec:upstream_emulation}
+
+Evaluating carrier-grade DNS recursive caching at multi-gigabit line rates ($> 10\,\text{Gbps}$, exceeding $6\,\text{Mpps}$) within an open Internet environment is ethically impermissible, as synthetic floods would overwhelm public authoritative roots and top-level domain (TLD) servers. Consequently, all evaluations are executed within an isolated, deterministic, air-gapped testbed.
+
+Upstream recursive resolution is explicitly exercised through an emulated high-throughput authoritative DNS server (\texttt{mock\_dns\_server}) executing pinned to an isolated physical core (Core~11) on the client machine (\texttt{192.168.0.2:53}). The resolution pipeline operates across three hierarchical tiers:
+\begin{enumerate}
+    \item \textbf{Tier-1 (SmartNIC SRAM Offload):} Inbound queries entering the Netronome Agilio-CX NFP-3800 undergo Wire-speed packet parsing in hardware microengines. Lookups in the on-chip exact-match Cuckoo hash map (\texttt{level\_one\_cache}) compare the record expiration against an internal $1\,\text{Hz}$ clock register (\texttt{time\_map}). On a cache hit, the SmartNIC modifies packet headers in-situ and redirects the frame back out via \texttt{XDP\_TX} without host CPU or PCIe bus traversal.
+    \item \textbf{Tier-2 (Host Driver XDP DRAM):} Queries missing in silicon or expired relative to \texttt{time\_map} yield \texttt{XDP\_PASS}, transferring the frame over the PCIe bus via DMA to the host driver. An eBPF/XDP filter on the host inspects the $83{,}659$-entry DRAM cache (\texttt{cache\_arecords}). Valid records resolve immediately in kernel space via \texttt{XDP\_TX}.
+    \item \textbf{Tier-3 (Upstream Recursive Fallback):} If a record is absent or its TTL has fully expired in host DRAM, the driver passes the query up the Linux network stack to the recursive resolver (Unbound). Unbound initiates authoritative resolution by dispatching an iterative query across the $10\,\text{GbE}$ network link to \texttt{mock\_dns\_server}.
+\end{enumerate}
+
+The upstream responder (\texttt{mock\_dns\_server}) synthesizes valid, wire-format RFC~1035 A records with sub-millisecond turnaround ($< 50\,\mu\text{s}$). To replicate production caching dynamics faithfully, the responder applies a deterministic empirical TTL distribution extracted from production ISP telemetry:
+\begin{itemize}
+    \item \textbf{$60\,\text{s}$ (Dominant Working Set):} Assigned to $16{,}603$ domains, accounting for \textbf{$62.70\%$} of total traffic ($1{,}254{,}007$ queries).
+    \item \textbf{$30\,\text{s}$ (High-Churn Zone):} Assigned to $9{,}700$ domains, accounting for \textbf{$22.68\%$} of total traffic ($453{,}541$ queries).
+    \item \textbf{$10\,\text{s}$ (Volatile Edge Records):} Assigned to $597$ domains, accounting for \textbf{$7.69\%$} of total traffic ($153{,}794$ queries).
+    \item \textbf{$300\,\text{s}$ ($5\,\text{min}$ Short Tail):} Assigned to $8{,}100$ domains, accounting for \textbf{$4.45\%$} of total traffic ($88{,}918$ queries).
+    \item \textbf{$1{,}800\,\text{s}$ ($30\,\text{min}$ Intermediate Tail):} Assigned to $30{,}000$ domains, accounting for \textbf{$1.55\%$} of total traffic ($31{,}081$ queries).
+    \item \textbf{$86{,}400\,\text{s}$ ($24\,\text{h}$ Static Infrastructure):} Assigned to $18{,}659$ domains, accounting for \textbf{$0.93\%$} of total traffic ($18{,}659$ queries).
+\end{itemize}
+
+Every domain is mapped deterministically to its empirical TTL via 32-bit FNV-1a hashing. Upstream network delay can be systematically modulated via Linux Traffic Control (\texttt{tc qdisc add dev enp1s0f0 root netem delay Xms}) to assess WAN propagation delays. When authoritative replies return across the wire, our decoupled host-side \textit{DNS Listener} validates transaction IDs against pending in-flight requests to prevent cache poisoning, concurrently updating host DRAM and committing newly resolved records into SmartNIC SRAM via PCIe DMA.
+
+% ==============================================================================
+\subsection{Zero-Network-Traffic Instantaneous Multi-Tier Pre-Warmup}
+\label{sec:instant_warmup}
+
+Standard DNS benchmarking suites often employ synthetic pre-test traffic replay to prime resolver caches. Under multi-gigabit line-rate conditions, this legacy practice introduces significant experimental skew: injecting millions of preliminary warmup packets over the physical wire creates unmeasured bufferbloat, inflates NIC ring drops, pollutes hardware ingress queues, and introduces uncalibrated jitter into subsequent benchmark intervals.
+
+To guarantee pristine, $100\%$ reproducible baseline states across all repetitions and architectures, we developed an instantaneous, zero-network-traffic warmup protocol:
+\begin{enumerate}
+    \item \textbf{Tier-1 SmartNIC Pre-population (\texttt{preload\_hw.sh}):} Directly populates the top $32{,}768$ ISP domains (the physical limit of on-chip SRAM) into \texttt{level\_one\_cache} via paced PCIe DMA updates ($1\,\text{ms}$ pacing per 16 writes to avoid Netronome CMSG command ring overflow). Execution finishes in $2.7\,\text{seconds}$.
+    \item \textbf{Tier-2 Host Driver Pre-population (\texttt{preload\_driver.sh}):} Streams all $83{,}659$ unique domains of the $2{,}000{,}000$-query trace into the kernel eBPF DRAM map (\texttt{cache\_arecords}) via direct \texttt{bpf\_map\_update\_elem} system calls in $150\,\text{milliseconds}$.
+    \item \textbf{Tier-3 Unbound Pre-population (\texttt{preload\_unbound.sh}):} Streams all $83{,}659$ unique records directly into Unbound's user-space memory via \texttt{unbound-control load\_cache} Unix domain sockets in $4.0\,\text{seconds}$.
+\end{enumerate}
+
+The entire three-tier caching hierarchy is pre-loaded with matching empirical TTLs in under $7.5\,\text{seconds}$ prior to each benchmark execution without dispatching a single packet over the physical network.
+
+% ==============================================================================
+\subsection{Experimental Benchmark Suites}
+\label{sec:benchmark_suites}
+
+We designed three complementary benchmark campaigns to isolate and quantify system performance under divergent operational constraints:
+
+\subsubsection{Benchmark 1: Realistic Dynamic Cache Expiration and Multi-Tier Eviction (Primary Study)}
+This benchmark represents our primary production study. It applies the full empirical TTL distribution ($60\,\text{s}$ dominant, $30\,\text{s}$, $10\,\text{s}$, $300\,\text{s}$, $1{,}800\,\text{s}$, and $86{,}400\,\text{s}$) over sustained test durations of $120$ to $180$ seconds per rate level, guaranteeing multiple full expiration and replenishment cycles.
+\begin{itemize}
+    \item \textbf{Objective:} Quantify system resilience when hardware entries expire dynamically, forcing $55\%$ to $60\%$ of query volume ($> 3.5\,\text{Mpps}$) to cascade down the PCIe bus to host software.
+    \item \textbf{Evaluated Modes:} Complete comparative evaluation across four operational architectures: \textit{AtesN-DS HW Cache}, \textit{AtesN-DS Driver Mode}, \textit{Unbound HW Cache}, and \textit{Unbound Standalone}.
+    \item \textbf{Metrics Captured:} Multi-tier hit/miss breakdown (SRAM vs. DRAM vs. User-space), end-to-end latency percentiles ($p_{50}, p_{99}, p_{99.9}$ via AF\_XDP \texttt{xdnsperf}), PCIe DMA packet discards (\texttt{nic\_rx\_discards}), PCIe transfer volume, and host CPU core utilization.
+\end{itemize}
+
+\subsubsection{Benchmark 2: Maximum Hardware Capacity and Schedulability (Static $\text{TTL} = 3{,}600\,\text{s}$)}
+This experiment evaluates the physical upper-bound ceiling and maximum packet processing capability of the hardware offload pipeline.
+\begin{itemize}
+    \item \textbf{Objective:} Establish the baseline silicon throughput limit and minimum latency floor in the absence of cache misses and expiration overhead.
+    \item \textbf{Protocol:} All $32{,}768$ hardware entries and $83{,}659$ host entries are initialized with a static TTL of $3{,}600\,\text{seconds}$ ($1\,\text{hour}$). Because test durations ($60\,\text{s}$ to $180\,\text{s}$) conclude well before expiration, on-chip SRAM retention remains sustained at $\approx 98.5\%$.
+    \item \textbf{Insights Derived:} Measures pure line-rate lookup performance ($> 7\,\text{Mpps}$ on 10GbE), confirms hardware latency floor ($25\,\mu\text{s}$ response turnaround), and quantifies PCIe bus relief when less than $1.5\%$ of aggregate traffic traverses host memory.
+\end{itemize}
+
+\subsubsection{Benchmark 3: Control-Plane and Daemon Overhead Isolation (Component Ablation)}
+This benchmark investigates the isolated computational overhead and scalability of the software daemons operating in user space.
+\begin{itemize}
+    \item \textbf{Objective:} Prove that our proactive Timing Wheel eviction daemon (\texttt{atesnds\_daemon}) and decoupled ingestion listener (\texttt{dns\_listener}) do not introduce CPU starvation or jitter to data-plane packet processing.
+    \item \textbf{Methodology:} Executes independent isolation runs comparing: (1)~XDP driver execution in isolation, (2)~the ingestion daemon consuming BPF ring buffers over PCIe, and (3)~the governance daemon executing dual-watermark proactive evictions and $1\,\text{Hz}$ hardware clock synchronization.
+    \item \textbf{Results:} Demonstrates that \texttt{atesnds\_daemon} consumes $< 1\%$ CPU even under multi-million query floods, confirming that lockless BPF ring buffers and DRAM-based timing wheels eliminate host CPU bottlenecks and ensure complete physical isolation between control and data planes.
+\end{itemize}
