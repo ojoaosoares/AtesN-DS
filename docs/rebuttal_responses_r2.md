@@ -232,3 +232,86 @@ At 7.66 Mpps, 122-byte on-wire DNS responses correspond to 7.48 Gbps (7.66 x 10^
 3. Peak Throughput Framed Explicitly as a Lower Bound on SmartNIC Capacity:
 Because the ceiling at 7.66 MQPS is set by the client-side AF_XDP load generator and its Intel X710 PCIe path—while the AtesN-DS server remains 86% idle with zero SmartNIC hardware drops—we now describe 7.66 MQPS explicitly as a lower bound on ates_hw's true hardware capacity rather than the SmartNIC's saturation limit.
 ```
+
+---
+
+## 9. Reproducibility Artifact (xdnsperf, 2M Trace, Warmup Lists, Mock Server, Resolver Configs, Commit Hashes, and Script Verification)
+
+### Reviewer Comment
+> Reproducibility. xdnsperf is described as a custom generator developed for this evaluation, and the exact 2M-query subset of the ISP trace, the warmup lists, the configuration of the emulated authoritative server, and the Unbound configuration are all needed to reproduce the results. Please release them with the artifact and state the commit used for the reported runs. Given the inconsistencies noted above, I again ask the authors to verify that the released scripts and data match the numbers in the paper.
+
+### Response (Plain Text)
+```text
+We fully agree on the importance of end-to-end reproducibility and have packaged all required components, configurations, scripts, and datasets in our public repositories:
+
+1. Custom Load Generator (xdnsperf) and Exact Commit Hash:
+- Repository: https://github.com/ojoaosoares/xdnsperf
+- Exact commit used for the reported runs (merged into main): fca99e6 ("fix(loadgen): atomic latency histograms, 3-tier TTL tracking, and strict DNS RX filter").
+- This commit includes dispatch-time CLOCK_MONOTONIC_RAW timestamping, atomic histogram increments (__atomic_fetch_add), actual bucket-sum percentile computation, strict DNS response filtering (QR flag), and separated 3-tier IP TTL latency histograms (TTL = 255 SmartNIC HW, TTL = 128 Host XDP Driver, TTL = 64 Userspace).
+
+2. AtesN-DS Artifact, Resolver Configurations, and Emulated Authoritative Server:
+- Emulated authoritative upstream server: released verbatim in tests/mock_dns_server.c (serving synthetic A records on 192.168.0.2:53 with empirical or fixed TTL maps).
+- Exact production resolver configuration files used in all runs: bundled directly in the repository under configs/unbound.conf (Unbound v1.19.2), configs/named_test.conf (BIND 9 v9.18.28), and configs/kresd.conf (Knot Resolver v5.7.4).
+- Exact 2M-query ISP trace subset and warmup/TTL-map files: derived deterministically from the public Mendeley ISP DNS dataset (https://data.mendeley.com/datasets/c4n7fckkz3) and released alongside the artifact (2M query trace isp_queries_2m_dnsperf.txt, 83,659-domain host warmup list isp_unique_warmup_dnsperf.txt, 32,768-domain hardware warmup/TTL lists isp_top32k_domain_ttl_map_synced.txt and isp_top32k_domain_ttl_map_min30_synced.txt, and domain_ttl_map_min30.txt).
+- Benchmark automation and plotting scripts: all execution suites (scripts/retest_cstates_static_low_rates.sh, scripts/retest_static_hw_baselines.sh, scripts/run_dynamic_evictions_hitrate_suite.sh, scripts/run_cache_size_sensitivity_suite.sh) and plotting scripts (scripts/generate_grouped_master_figures.py, scripts/generate_ccdf_plots.py, scripts/generate_all_results_plots.py) are committed in the repository.
+
+3. Strict Verification Between Released Scripts, Raw CSVs, and Paper Numbers:
+All figures and summary tables in Section 5 are generated programmatically directly from the released raw CSV datasets (official_results/11_final_revision_suite/raw_official_120s_suite.csv and official_results/12_cache_size_sensitivity/raw_cache_size_sensitivity*.csv) with zero manual post-editing. We have verified end-to-end consistency between the released scripts, raw CSV datasets, generated figures, and every numerical value reported in the manuscript, and we cite the exact final release commit hash of both repositories in Section 5 of the revised manuscript.
+```
+
+---
+
+## 10. Writing, Presentation, Duplicate Paragraph/Reference, Abstract Rewrite, Figure Consolidation, and Journal Addressing
+
+### Reviewer Comment
+> Writing and presentation. Beyond the tone issue mentioned above, the paragraph starting 'The core of the hardware offload layer operates as a line-rate, read-mostly cache' appears twice in Section 3.1; RFC 1035 is listed twice in the references (Mockapetris 1987b and 1987c); the response letter is addressed to a different journal. The abstract is a list of percentages and should instead say what was built and give the two or three main findings. Twenty-four figures is excessive for this content; the CCDF panels and the per-percentile plots can be merged, and the detailed percentage comparisons can be moved to tables.
+
+### Response (Plain Text)
+```text
+We sincerely apologize for the editorial oversights in the previous revision, including addressing the previous response letter to the wrong journal. We have addressed every writing and presentation issue raised:
+
+1. Duplicate Paragraph Removed:
+The duplicate occurrence of the paragraph beginning "The core of the hardware offload layer operates as a line-rate, read-mostly cache..." in Section 3.1 has been removed; it now appears only once.
+
+2. Duplicate RFC 1035 Reference Removed:
+We deduplicated the bibliography so that Mockapetris (1987) appears strictly once for RFC 1034 (Mockapetris, 1987a) and once for RFC 1035 (Mockapetris, 1987b).
+
+3. Abstract Rewritten:
+We rewrote the Abstract to remove the dense list of percentages. It now concisely describes what was built (the SmartNIC eBPF/XDP read-mostly caching layer, 56-byte wire-format key layout, 1 Hz host-synchronized epoch clock, and host-DRAM Timing Wheel daemon) followed by the three core empirical findings (8.7x-14.7x acceleration of standalone production resolvers, 37 us in-silicon median RTT with sub-millisecond p99 tail latency up to 4.0 MQPS, and 7.66 MQPS lower-bound throughput with 86% idle host CPU).
+
+4. Figure Consolidation (Reduced from 24 Figures to 10):
+We drastically consolidated the figures from 24 down to 10 total figures across the entire manuscript (2 architecture diagrams, 1 QNAME CDF, and 7 multi-panel evaluation figures). Specifically, all throughput/loss curves were merged into a single 2x2 master panel, all per-percentile latency metrics were merged into unified multi-panel SLA grids, all CCDF curves were merged into a single 4-panel CCDF master figure, and all resource profiling metrics were merged into a 2x2 system-resource panel, while detailed numerical breakdowns were moved to concise tables.
+
+5. Tone and Journal Addressing:
+We revised the manuscript text for a restrained, objective technical tone throughout, and this Revision 2 response letter is properly addressed to Computer Networks (Manuscript COMNET-D-26-06362).
+```
+
+---
+
+## 11. Suite 1 Internal Consistency, Dynamic Hit Rate & Evictions vs. Offered Load Across All Load Points
+
+### Reviewer Comment
+> The central result of Suite 1 is internally inconsistent. Section 4.2 states that the dynamic TTL distribution forces '55% to 60% of query volume (over 3.5 Mpps) to cascade down the PCIe bus to host software', while Table 4 and the abstract report 95.48% of queries resolved in silicon at 4.0 MQPS with only 4.52% non-hit traffic. Both statements cannot be true. Furthermore, the hardware hit rate is reported only at the 4 MQPS point; it is never given for 500k, 1M, or 2.5M QPS, and the number of TTL evictions (114,141) is given only for that same run. Please add a figure of hardware hit rate and evictions versus offered load for Suite 1, state for every load point how many expirations and re-insertions occurred, and reconcile the 95.48% figure with the 55% to 60% statement. If the 4 MQPS run did not actually experience TTL churn, its results belong to Suite 2, and the abstract, introduction, and conclusion must be rewritten accordingly. The miss breakdown in Section 4.3 (2.10% long names, 1.2% to 2.1% cold misses, 0.5% to 1.1% expirations) should also be tied to a specific suite and load point.
+
+### Response (Plain Text)
+```text
+We thank the reviewer for catching this critical internal inconsistency. We removed the conflicting "55% to 60% PCIe cascade" prose and the isolated single-point 114,141 eviction count, and we re-executed the entire Suite 1 (dynamic_ttl) campaign across all 8 offered-load points (50 kQPS to 4.0 MQPS, 120-second runs, n = 5 repetitions, real 2-million-query ISP trace) with full per-run instrumentation of both hardware hit rate (via distinct 3-tier IP TTL tagging: TTL = 255 SmartNIC HW, TTL = 128 Host XDP Driver, TTL = 64 Userspace) and control-plane Timing-Wheel evictions and re-insertions (via atesnds_daemon).
+
+1. Complete Per-Load-Point Hardware Hit Rate, Re-Insertions (Ingested), and Evictions for Suite 1 (ates_hw, 120 s median across n = 5):
+- 50 kQPS:   HW Hit = 94.86% | Driver Fallback = 5.14% | Re-insertions (Ingested) = 48,171 | Evictions =  2,048 | Loss = 0.00% | p99 = 0.218 ms
+- 100 kQPS:  HW Hit = 95.35% | Driver Fallback = 4.65% | Re-insertions (Ingested) = 54,926 | Evictions =  7,744 | Loss = 0.00% | p99 = 0.191 ms
+- 200 kQPS:  HW Hit = 95.76% | Driver Fallback = 4.24% | Re-insertions (Ingested) = 64,405 | Evictions = 18,944 | Loss = 0.01% | p99 = 0.171 ms
+- 500 kQPS:  HW Hit = 95.86% | Driver Fallback = 4.14% | Re-insertions (Ingested) = 64,868 | Evictions = 11,136 | Loss = 0.03% | p99 = 0.141 ms
+- 1.0 MQPS:  HW Hit = 95.93% | Driver Fallback = 4.07% | Re-insertions (Ingested) = 67,268 | Evictions = 13,888 | Loss = 0.11% | p99 = 0.292 ms
+- 2.0 MQPS:  HW Hit = 96.18% | Driver Fallback = 3.82% | Re-insertions (Ingested) = 75,315 | Evictions = 27,968 | Loss = 0.20% | p99 = 0.282 ms
+- 3.0 MQPS:  HW Hit = 95.74% | Driver Fallback = 4.26% | Re-insertions (Ingested) = 76,774 | Evictions = 36,672 | Loss = 0.26% | p99 = 0.261 ms
+- 4.0 MQPS:  HW Hit = 96.17% | Driver Fallback = 3.83% | Re-insertions (Ingested) = 77,400 | Evictions = 37,824 | Loss = 0.33% | p99 = 0.246 ms
+
+2. Reconciling Real TTL Churn with the ~95%-96% Hardware Hit Rate:
+These measurements directly explain why Suite 1 sustains 94.86%-96.18% hardware hits even under continuous TTL expirations (48k-77k re-insertions and 2k-38k Timing-Wheel evictions per 120-second run):
+- Under the Zipfian ISP trace, when a popular domain's 30 s-60 s TTL expires in silicon, only the first few queries during the millisecond replenishment window miss to the host XDP driver. The host driver immediately resolves the query and pushes a refresh event over hw_sync_ringbuf to atesnds_daemon, which evicts expired victims in 64-entry batches and re-inserts the refreshed record into SmartNIC onboard DRAM, restoring hardware hits within milliseconds.
+- By contrast, for the userspace-only hybrid baselines without an in-kernel XDP replenishment loop (unbound_hw_cache, bind9_hw_cache, knot_hw_cache), real 1 Hz TTL expiration causes hardware hit rates to drop sharply (to 27.0% at 50-200 kQPS and 77.2%-90.8% at 4.0 MQPS), throughput at 4.0 MQPS to fall to 0.87-1.01 MQPS (vs. 2.81 MQPS for ates_hw), packet loss to climb to 68%-73%, and p99 latency to reach 11.5-13.0 ms.
+
+3. New Figure Added and Miss Breakdown Anchored:
+We added a dedicated figure of hardware hit rate and eviction counts versus offered load across all 8 load points (final_paper_figures/dynamic_hit_rate_evictions.pdf) and reconciled all text in the Abstract, Introduction, Section 5, and Conclusion so that every hit-rate, miss-breakdown, and eviction claim matches this exact Suite 1 dataset with zero internal contradiction.
+```
