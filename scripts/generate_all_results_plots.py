@@ -226,38 +226,40 @@ def plot_speedup_barchart(agg, base_name):
         ('knot_standalone', 'knot_hw_cache')
     ]
     
-    dyn = agg[agg['regime'] == 'dynamic_ttl']
-    st  = agg[agg['regime'] == 'static_ttl']
+    dyn = agg[(agg['regime'] == 'dynamic_ttl') & (agg['target_qps'] > 0)]
+    st  = agg[(agg['regime'] == 'static_ttl') & (agg['target_qps'] > 0)]
 
     dyn_speedups = []
     st_speedups = []
+    dyn_std_mqps = []
     dyn_hw_mqps = []
-    st_hw_mqps = []
 
     for standalone, hw in pairs:
-        v_dyn_std = dyn[(dyn['mode'] == standalone) & (dyn['target_qps'] == 4000000)]['achieved_qps_median'].values[0]
-        v_dyn_hw  = dyn[(dyn['mode'] == hw) & (dyn['target_qps'] == 4000000)]['achieved_qps_median'].values[0]
+        # Compare honest peak standalone capacity (avoids 4M overload collapse bias)
+        v_dyn_std = dyn[dyn['mode'] == standalone]['achieved_qps_median'].max()
+        v_dyn_hw  = dyn[dyn['mode'] == hw]['achieved_qps_median'].max()
         dyn_speedups.append(v_dyn_hw / v_dyn_std)
+        dyn_std_mqps.append(v_dyn_std / 1e6)
         dyn_hw_mqps.append(v_dyn_hw / 1e6)
 
-        v_st_std = st[(st['mode'] == standalone) & (st['target_qps'] == 4000000)]['achieved_qps_median'].values[0]
-        v_st_hw  = st[(st['mode'] == hw) & (st['target_qps'] == 4000000)]['achieved_qps_median'].values[0]
+        v_st_std = st[st['mode'] == standalone]['achieved_qps_median'].max()
+        v_st_hw  = st[st['mode'] == hw]['achieved_qps_median'].max()
         st_speedups.append(v_st_hw / v_st_std)
-        st_hw_mqps.append(v_st_hw / 1e6)
 
     x = np.arange(len(resolvers))
     width = 0.35
 
-    # Panel 1: Speedup factor
+    # Panel 1: Peak-to-Peak Speedup factor (auto-scaled Y axis)
     r1 = ax1.bar(x - width/2, dyn_speedups, width, label='Dynamic TTL Churn', color='#d95f02')
     r2 = ax1.bar(x + width/2, st_speedups, width, label='Static Upper Bound', color='#1b9e77')
-    ax1.set_ylabel('Throughput Speedup Factor (x)')
-    ax1.set_title('(a) SmartNIC Hardware Acceleration Factor @ 4.0 MQPS')
+    ax1.set_ylabel('Peak Throughput Speedup Factor (x)')
+    ax1.set_title('(a) SmartNIC Hardware Acceleration (Peak vs. Standalone Peak)')
     ax1.set_xticks(x)
     ax1.set_xticklabels(resolvers)
     ax1.legend()
     ax1.grid(True, axis='y')
-    ax1.set_ylim(0, 13)
+    max_sp = max(max(dyn_speedups), max(st_speedups))
+    ax1.set_ylim(0, max_sp * 1.18)
 
     for r in r1:
         h = r.get_height()
@@ -268,16 +270,16 @@ def plot_speedup_barchart(agg, base_name):
         ax1.annotate(f'{h:.1f}x', xy=(r.get_x() + r.get_width()/2, h),
                      xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontweight='bold')
 
-    # Panel 2: Achieved MQPS
-    r3 = ax2.bar(x - width/2, dyn_hw_mqps, width, label='Dynamic TTL (MQPS)', color='#d95f02')
-    r4 = ax2.bar(x + width/2, st_hw_mqps, width, label='Static TTL (MQPS)', color='#1b9e77')
-    ax2.set_ylabel('Achieved Throughput (MQPS)')
-    ax2.set_title('(b) Accelerated Resolvers Throughput (MQPS)')
+    # Panel 2: Standalone Peak vs SmartNIC HW Accelerated Throughput (Dynamic TTL)
+    r3 = ax2.bar(x - width/2, dyn_std_mqps, width, label='Standalone Peak (CPU Only)', color='#7570b3')
+    r4 = ax2.bar(x + width/2, dyn_hw_mqps, width, label='+ SmartNIC HW Cache (Dynamic)', color='#1b9e77')
+    ax2.set_ylabel('Peak Sustained Throughput (MQPS)')
+    ax2.set_title('(b) Standalone Peak vs. SmartNIC HW Acceleration (Dynamic TTL)')
     ax2.set_xticks(x)
     ax2.set_xticklabels(resolvers)
     ax2.legend()
     ax2.grid(True, axis='y')
-    ax2.set_ylim(0, 4.0)
+    ax2.set_ylim(0, max(dyn_hw_mqps) * 1.25)
 
     for r in r3:
         h = r.get_height()

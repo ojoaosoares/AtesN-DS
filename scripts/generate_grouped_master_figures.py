@@ -94,19 +94,32 @@ def plot_master_01_throughput_loss(agg):
         (axes[1, 0], axes[1, 1], st,  'Static Upper Bound', '(c)', '(d)')
     ]
 
+    UNL_X = 4.8
     for ax_tp, ax_loss, df_sub, rname, l_tag, r_tag in configs:
-        rates_mqps = np.linspace(0, 4.2, 100)
+        rates_mqps = np.linspace(0, 4.1, 100)
         ax_tp.plot(rates_mqps, rates_mqps, color='gray', linestyle=':', label='Ideal 1:1 Scaling', zorder=1)
         ax_loss.axhline(y=SLA_LOSS_THRESHOLD, color='red', linestyle=':', linewidth=1.2, label=f'Strict SLA Limit ({SLA_LOSS_THRESHOLD:.0f}% Loss)')
 
+        # Highlight unrestricted wire-speed region on right edge
+        for ax in (ax_tp, ax_loss):
+            ax.axvspan(4.35, 5.15, color='#f2f2f2', alpha=0.8, zorder=0)
+            ax.axvline(x=4.35, color='#888888', linestyle='--', linewidth=1.0, zorder=1)
+
         for mode in MODES:
             sub = df_sub[(df_sub['mode'] == mode) & (df_sub['target_qps'] > 0)].sort_values('target_qps')
+            unl = df_sub[(df_sub['mode'] == mode) & (df_sub['target_qps'] == 0)]
             if sub.empty: continue
             meta = MODE_META[mode]
-            x = sub['target_qps'] / 1e6
-            y_tp = sub['achieved_qps_median'] / 1e6
-            y_err = sub['achieved_qps_std'] / 1e6
-            y_loss = sub['loss_pct_median']
+            x = list(sub['target_qps'] / 1e6)
+            y_tp = list(sub['achieved_qps_median'] / 1e6)
+            y_err = list(sub['achieved_qps_std'] / 1e6)
+            y_loss = list(sub['loss_pct_median'])
+
+            if not unl.empty:
+                x.append(UNL_X)
+                y_tp.append(unl['achieved_qps_median'].values[0] / 1e6)
+                y_err.append(unl['achieved_qps_std'].values[0] / 1e6)
+                y_loss.append(unl['loss_pct_median'].values[0])
 
             ax_tp.errorbar(x, y_tp, yerr=y_err, label=meta['label'], color=meta['color'],
                            marker=meta['marker'], linestyle=meta['linestyle'], alpha=meta['alpha'], capsize=3)
@@ -116,15 +129,19 @@ def plot_master_01_throughput_loss(agg):
         ax_tp.set_title(f'{l_tag} {rname}: Sustained Throughput', fontweight='bold')
         ax_tp.set_xlabel('Offered Load (MQPS)', fontweight='bold')
         ax_tp.set_ylabel('Sustained Throughput (MQPS)', fontweight='bold')
-        ax_tp.set_xlim(0, 4.2)
-        ax_tp.set_ylim(0, 4.2)
+        ax_tp.set_xlim(0, 5.15)
+        ax_tp.set_ylim(0, 7.8)
+        ax_tp.set_xticks([0, 1, 2, 3, 4, UNL_X])
+        ax_tp.set_xticklabels(['0', '1', '2', '3', '4', 'Unl.'])
         ax_tp.grid(True)
 
         ax_loss.set_title(f'{r_tag} {rname}: Packet Loss Rate (%)', fontweight='bold')
         ax_loss.set_xlabel('Offered Load (MQPS)', fontweight='bold')
         ax_loss.set_ylabel('Packet Loss Rate (%)', fontweight='bold')
-        ax_loss.set_xlim(0, 4.2)
+        ax_loss.set_xlim(0, 5.15)
         ax_loss.set_ylim(-2, 102)
+        ax_loss.set_xticks([0, 1, 2, 3, 4, UNL_X])
+        ax_loss.set_xticklabels(['0', '1', '2', '3', '4', 'Unl.'])
         ax_loss.grid(True)
 
     axes[0, 0].legend(loc='upper left', framealpha=0.9, fontsize=8.5)
@@ -136,30 +153,27 @@ def plot_master_01_throughput_loss(agg):
 # Helper for Quintuple SLA Rendering
 # ==============================================================================
 def render_latency_ax(ax, df_sub, col_name, title):
+    y_max = 0.0
     for mode in MODES:
         sub = df_sub[(df_sub['mode'] == mode) & (df_sub['target_qps'] > 0)].sort_values('target_qps')
         if sub.empty: continue
         meta = MODE_META[mode]
         y_loss = sub['loss_pct_median']
-        valid_mask = y_loss <= SLA_LOSS_THRESHOLD
-        sub_valid = sub[valid_mask]
+        sub_valid = sub[y_loss <= SLA_LOSS_THRESHOLD]
 
-        if not sub_valid.empty:
+        # Plot only architectures that sustain the <=5% SLA beyond sub-saturation (>=6 load points)
+        if len(sub_valid) >= 6:
             x_val = sub_valid['target_qps'] / 1e6
-            y_lat = sub_valid[col_name]
+            y_lat = sub_valid[col_name] * 1000.0  # microseconds for crisp zoomed scale
+            y_max = max(y_max, float(y_lat.max()))
             ax.plot(x_val, y_lat, label=meta['label'], color=meta['color'],
-                    marker=meta['marker'], linestyle=meta['linestyle'], alpha=meta['alpha'])
+                    marker=meta['marker'], linestyle=meta['linestyle'], alpha=meta['alpha'], linewidth=2.2)
 
     ax.set_xlabel('Offered Load (MQPS)', fontweight='bold')
-    ax.set_ylabel('Latency (ms, log scale)', fontweight='bold')
-    ax.set_yscale('log')
+    ax.set_ylabel(r'Latency ($\mu$s)', fontweight='bold')
     ax.set_xlim(0, 4.2)
-    ax.set_ylim(0.02, 200.0)
-    ticks = [0.02, 0.05, 0.1, 0.5, 2, 10, 50, 150]
-    ax.yaxis.set_major_locator(ticker.FixedLocator(ticks))
-    ax.yaxis.set_major_formatter(ticker.FormatStrFormatter('%g'))
-    ax.yaxis.set_minor_locator(ticker.NullLocator())
-    ax.grid(True, which='both')
+    ax.set_ylim(0, max(y_max * 1.18, 100.0))
+    ax.grid(True)
     ax.set_title(title, fontweight='bold')
 
 def render_loss_ax(ax, df_sub, title):
@@ -194,13 +208,13 @@ def plot_quintuple_horizontal(df_sub, regime_name, base_name):
     save_fig(fig, base_name)
 
 def plot_quintuple_grid(df_sub, regime_name, base_name):
-    fig, axes = plt.subplots(2, 3, figsize=(16, 9.5))
+    fig, axes = plt.subplots(2, 3, figsize=(14.5, 7.6))
     axes_flat = axes.flatten()
 
-    render_latency_ax(axes_flat[0], df_sub, 'lat_p50_ms_median', f'(a) Median Latency $p_{{50}}$ (ms)')
-    render_latency_ax(axes_flat[1], df_sub, 'lat_p90_ms_median', f'(b) 90th Percentile $p_{{90}}$ (ms)')
-    render_latency_ax(axes_flat[2], df_sub, 'lat_p99_ms_median', f'(c) Operational Tail $p_{{99}}$ (ms)')
-    render_latency_ax(axes_flat[3], df_sub, 'lat_p99_9_ms_median', f'(d) Extreme Tail $p_{{99.9}}$ (ms)')
+    render_latency_ax(axes_flat[0], df_sub, 'lat_p50_ms_median', r'(a) Median Latency $p_{50}$ ($\mu$s)')
+    render_latency_ax(axes_flat[1], df_sub, 'lat_p90_ms_median', r'(b) 90th Percentile $p_{90}$ ($\mu$s)')
+    render_latency_ax(axes_flat[2], df_sub, 'lat_p99_ms_median', r'(c) Operational Tail $p_{99}$ ($\mu$s)')
+    render_latency_ax(axes_flat[3], df_sub, 'lat_p99_9_ms_median', r'(d) Extreme Tail $p_{99.9}$ ($\mu$s)')
     render_loss_ax(axes_flat[4], df_sub, f'(e) Packet Loss Rate (%)')
 
     # Dedicated Legend Box
@@ -274,20 +288,37 @@ def plot_master_04_system_resources(agg):
     ax3.grid(True)
     ax3.legend(loc='center right', framealpha=0.9)
 
-    # (d) SmartNIC Resource Footprint in Silicon & Onboard DRAM
-    res_names = ['Microengine eBPF\nInstructions', 'Host Clock Sync\nBandwidth (B/s)', 'SmartNIC Onboard\nDRAM Footprint (MB)', 'Driver DRAM\nHost Cache (MB)']
-    res_pct   = [38.3, 0.05, 7.3, 12.5]
-    bars = ax4.bar(res_names, res_pct, color=['#2166ac', '#1b9e77', '#7570b3', '#e7298a'], width=0.45, edgecolor='black', linewidth=0.8)
-    ax4.set_ylabel('Resource Utilization (% of Hardware Budget)')
-    ax4.set_title('(d) SmartNIC Onboard DRAM & Hardware Execution Footprint')
-    ax4.set_ylim(0, 60)
-    ax4.grid(True, axis='y')
+    # (d) SmartNIC & Control-Plane Resource Budget (Used vs. Free Headroom)
+    res_names = [
+        'Host Daemon CPU\n(Timing Wheel + 1 Hz)',
+        'PCIe Gen2 x8 CMSG\n(Control Plane)',
+        'SmartNIC Onboard\nDRAM (2 GB)',
+        'NFP-4000 eBPF\nInstructions (1,536)'
+    ]
+    used_pct = np.array([0.053, 0.062, 0.115, 38.346])
+    free_pct = 100.0 - used_pct
+    y_pos = np.arange(len(res_names))
 
-    labels_text = ['589 / 1,536 inst\n(38.3%)', '24 B/s sync\n(<0.001%)', '2.35 MB DRAM\n(32k Entries)', '128 MB DRAM\n(2M Entries)']
-    for rect, lbl in zip(bars, labels_text):
-        h = rect.get_height()
-        ax4.annotate(lbl, xy=(rect.get_x() + rect.get_width()/2, h),
-                     xytext=(0, 4), textcoords="offset points", ha='center', va='bottom', fontsize=8.5, fontweight='bold')
+    ax4.barh(y_pos, used_pct, height=0.52, color='#2166ac', edgecolor='black', linewidth=0.8, label='Used')
+    ax4.barh(y_pos, free_pct, left=used_pct, height=0.52, color='#e6e6e6', edgecolor='black', linewidth=0.6, label='Free Headroom')
+
+    ax4.set_yticks(y_pos)
+    ax4.set_yticklabels(res_names, fontsize=9)
+    ax4.set_xlabel('Hardware / Control-Plane Budget Utilization (%)')
+    ax4.set_title('(d) SmartNIC & Control-Plane Footprint (Used vs. Free Headroom)')
+    ax4.set_xlim(0, 100)
+    ax4.grid(True, axis='x')
+    ax4.legend(loc='lower right', framealpha=0.9, fontsize=8.5)
+
+    labels_text = [
+        '0.053% of 1 Core (99.95% Free)',
+        '<2.5 / 4,000 MB/s (<0.1% Used)',
+        '2.35 / 2,048 MB (0.11% Used)',
+        '589 / 1,536 inst (38.3% Used)'
+    ]
+    for y, u, lbl in zip(y_pos, used_pct, labels_text):
+        x_txt = max(u + 2.0, 4.0)
+        ax4.text(x_txt, y, lbl, va='center', ha='left', fontsize=8.5, fontweight='bold', color='#111111')
 
     plt.tight_layout()
     save_fig(fig, "master_04_system_resources_cpu_2x2")
