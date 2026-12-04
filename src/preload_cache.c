@@ -153,6 +153,7 @@ static int preload_hw(const char *trace_file, uint32_t ttl) {
     struct timespec t_start, t_end;
     clock_gettime(CLOCK_MONOTONIC, &t_start);
 
+    uint32_t attempts = 0;
     while (fgets(line, sizeof(line), f)) {
         char domain[256] = {0};
         uint32_t file_ttl = ttl;
@@ -176,14 +177,20 @@ static int preload_hw(const char *trace_file, uint32_t ttl) {
             .ip = ip
         };
 
+        attempts++;
         if (bpf_map_update_elem(hw_fd, wire, &rec, BPF_ANY) == 0) {
             loaded++;
-            /* Pace PCIe DMA writes to avoid Netronome CMSG ring overflow: 1ms every 16 writes */
-            if ((loaded & 15) == 0) {
-                usleep(1000);
-            }
         } else {
             skipped++;
+            if (errno == ETIMEDOUT) {
+                fprintf(stderr, "   [ERROR] SmartNIC map update timed out (errno=110) after %u loaded (%u attempts); aborting preload.\n",
+                        loaded, attempts);
+                break;
+            }
+        }
+        /* Pace EVERY PCIe CMSG write (success or bucket-full) at ~3.2k ops/s to never overflow NFP ring */
+        if ((attempts & 7) == 0) {
+            usleep(2500);
         }
     }
     fclose(f);
@@ -221,6 +228,7 @@ static int preload_driver(const char *trace_file, uint32_t ttl) {
     struct timespec t_start, t_end;
     clock_gettime(CLOCK_MONOTONIC, &t_start);
 
+    uint32_t consec_err = 0;
     while (fgets(line, sizeof(line), f)) {
         char domain[256] = {0};
         uint32_t file_ttl = ttl;
@@ -288,6 +296,7 @@ static int preload_unbound(const char *trace_file, uint32_t ttl) {
     struct timespec t_start, t_end;
     clock_gettime(CLOCK_MONOTONIC, &t_start);
 
+    uint32_t consec_err = 0;
     while (fgets(line, sizeof(line), f)) {
         char d[256] = {0};
         uint32_t file_ttl = ttl;

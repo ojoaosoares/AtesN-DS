@@ -218,7 +218,7 @@ def plot_dynamic_hit_rate_evictions(agg, base_name):
     save_fig(fig, base_name)
 
 def plot_speedup_barchart(agg, base_name):
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.8, 3.5))
     resolvers = ['Unbound', 'BIND 9', 'Knot Resolver']
     pairs = [
         ('unbound_standalone', 'unbound_hw_cache'),
@@ -252,117 +252,218 @@ def plot_speedup_barchart(agg, base_name):
     # Panel 1: Peak-to-Peak Speedup factor (auto-scaled Y axis)
     r1 = ax1.bar(x - width/2, dyn_speedups, width, label='Dynamic TTL Churn', color='#d95f02')
     r2 = ax1.bar(x + width/2, st_speedups, width, label='Static Upper Bound', color='#1b9e77')
-    ax1.set_ylabel('Peak Throughput Speedup Factor (x)')
-    ax1.set_title('(a) SmartNIC Hardware Acceleration (Peak vs. Standalone Peak)')
+    ax1.set_ylabel('Peak Speedup Factor (x)', fontweight='bold', fontsize=11.5)
+    ax1.set_title('(a) SmartNIC Speedup (Peak vs. Standalone)', fontweight='bold', fontsize=12)
     ax1.set_xticks(x)
-    ax1.set_xticklabels(resolvers)
-    ax1.legend()
+    ax1.set_xticklabels(resolvers, fontsize=11)
+    ax1.tick_params(axis='y', labelsize=10.5)
+    ax1.legend(loc='upper left', fontsize=9.5, framealpha=0.92)
     ax1.grid(True, axis='y')
     max_sp = max(max(dyn_speedups), max(st_speedups))
-    ax1.set_ylim(0, max_sp * 1.18)
+    ax1.set_ylim(0, max_sp * 1.24)
 
     for r in r1:
         h = r.get_height()
         ax1.annotate(f'{h:.1f}x', xy=(r.get_x() + r.get_width()/2, h),
-                     xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontweight='bold')
+                     xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontweight='bold', fontsize=10.5)
     for r in r2:
         h = r.get_height()
         ax1.annotate(f'{h:.1f}x', xy=(r.get_x() + r.get_width()/2, h),
-                     xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontweight='bold')
+                     xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontweight='bold', fontsize=10.5)
 
     # Panel 2: Standalone Peak vs SmartNIC HW Accelerated Throughput (Dynamic TTL)
     r3 = ax2.bar(x - width/2, dyn_std_mqps, width, label='Standalone Peak (CPU Only)', color='#7570b3')
     r4 = ax2.bar(x + width/2, dyn_hw_mqps, width, label='+ SmartNIC HW Cache (Dynamic)', color='#1b9e77')
-    ax2.set_ylabel('Peak Sustained Throughput (MQPS)')
-    ax2.set_title('(b) Standalone Peak vs. SmartNIC HW Acceleration (Dynamic TTL)')
+    ax2.set_ylabel('Peak Throughput (MQPS)', fontweight='bold', fontsize=11.5)
+    ax2.set_title('(b) Standalone vs. +SmartNIC HW (Dynamic)', fontweight='bold', fontsize=12)
     ax2.set_xticks(x)
-    ax2.set_xticklabels(resolvers)
-    ax2.legend()
+    ax2.set_xticklabels(resolvers, fontsize=11)
+    ax2.tick_params(axis='y', labelsize=10.5)
+    ax2.legend(loc='upper right', fontsize=9.5, framealpha=0.92)
     ax2.grid(True, axis='y')
-    ax2.set_ylim(0, max(dyn_hw_mqps) * 1.25)
+    ax2.set_ylim(0, max(dyn_hw_mqps) * 1.35)
 
     for r in r3:
         h = r.get_height()
         ax2.annotate(f'{h:.2f}M', xy=(r.get_x() + r.get_width()/2, h),
-                     xytext=(0, 3), textcoords="offset points", ha='center', va='bottom')
+                     xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontsize=10)
     for r in r4:
         h = r.get_height()
         ax2.annotate(f'{h:.2f}M', xy=(r.get_x() + r.get_width()/2, h),
-                     xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontweight='bold')
+                     xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontweight='bold', fontsize=10.5)
 
+    plt.tight_layout()
     save_fig(fig, base_name)
 
 def plot_cache_sensitivity_dual(base_name):
-    df_zipf = pd.read_csv(SENS_ZIPF_CSV)
-    df_unif = pd.read_csv(SENS_UNIF_CSV)
+    sens_32k_csv = os.path.join(PROJECT_ROOT, "official_results/12_cache_size_sensitivity/raw_cache_sensitivity_32k_matched.csv")
+    df = pd.read_csv(sens_32k_csv)
 
-    gz = df_zipf.groupby(['cache_size', 'target_qps']).agg({
-        'achieved_qps': 'mean', 'lat_p50_ms': 'mean'
-    }).reset_index()
+    gz = df[df['workload'] == 'zipfian'].groupby('cache_size').agg({
+        'achieved_qps': 'median', 'hw_hit_pct': 'median', 'loss_pct': 'median'
+    }).reset_index().sort_values('cache_size')
 
-    gu = df_unif.groupby(['cache_size', 'target_qps']).agg({
-        'achieved_qps': 'mean', 'lat_p50_ms': 'mean'
-    }).reset_index()
+    gu = df[df['workload'] == 'uniform'].groupby('cache_size').agg({
+        'achieved_qps': 'median', 'hw_hit_pct': 'median', 'loss_pct': 'median'
+    }).reset_index().sort_values('cache_size')
 
-    sizes = sorted(gz['cache_size'].unique())
-    size_labels = [f"{s//1024}k" for s in sizes]
+    sizes = list(gz['cache_size'])
+    cov_pct = [100.0 * s / 32768.0 for s in sizes]
+    size_labels = [f"{s//1024}k\n({c:.1f}%)" if c < 10 else f"{s//1024}k\n({c:.0f}%)" for s, c in zip(sizes, cov_pct)]
     x_pos = np.arange(len(sizes))
 
-    fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(14, 9.5))
+    # Sleek, low-height 1x3 layout on matched 32,768-domain working set (1k to 32k -> 100% HW hit for both!)
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15.2, 3.7))
 
-    colors = {0: '#1b9e77', 4000000: '#d95f02', 2000000: '#7570b3'}
-    labels = {0: 'Unlimited (Line Rate)', 4000000: '4.0 MQPS Target', 2000000: '2.0 MQPS Target'}
-    markers = {0: 'o', 4000000: 's', 2000000: '^'}
-
-    # (a) Zipf Throughput
-    for r in [0, 4000000, 2000000]:
-        sub = gz[gz['target_qps'] == r].sort_values('cache_size')
-        ax1.plot(x_pos, sub['achieved_qps']/1e6, marker=markers[r], color=colors[r], label=labels[r], linewidth=2)
+    # (a) Sustained Throughput (MQPS)
+    ax1.plot(x_pos, gz['achieved_qps']/1e6, label='Zipfian ISP (Top 32k, 1.92M q)', color='#2166ac', marker='*', linestyle='-', linewidth=2.8, markersize=9.5)
+    ax1.plot(x_pos, gu['achieved_qps']/1e6, label='Uniform Shuffled (Same 32k, 1.92M q)', color='#d95f02', marker='o', linestyle='-', linewidth=2.8, markersize=7.5)
+    ax1.fill_between(x_pos, gu['achieved_qps']/1e6, gz['achieved_qps']/1e6, color='#d95f02', alpha=0.08)
+    ax1.annotate('3.89M', xy=(0, gu['achieved_qps'].iloc[0]/1e6), xytext=(8, 6), textcoords='offset points', ha='left', fontsize=10.5, fontweight='bold', color='#b34c00')
+    ax1.annotate('7.73M', xy=(4, gu['achieved_qps'].iloc[4]/1e6), xytext=(-4, -15), textcoords='offset points', ha='center', fontsize=10.5, fontweight='bold', color='#b34c00')
+    ax1.annotate('~7.75M', xy=(2.0, 7.76), xytext=(0, 7), textcoords='offset points', ha='center', fontsize=10.5, fontweight='bold', color='#2166ac')
+    ax1.set_title('(a) Peak Throughput (MQPS)', fontweight='bold', fontsize=14.5)
+    ax1.set_xlabel('L1 Cache Size (% of 32k Working Set)', fontweight='bold', fontsize=12.5)
+    ax1.set_ylabel('Throughput (MQPS)', fontweight='bold', fontsize=13)
     ax1.set_xticks(x_pos)
-    ax1.set_xticklabels(size_labels)
-    ax1.set_ylabel('Throughput (MQPS)')
-    ax1.set_title('(a) Zipfian Workload: Throughput Scaling')
+    ax1.set_xticklabels(size_labels, fontsize=11)
+    ax1.set_ylim(3.0, 8.8)
+    ax1.set_yticks([3, 4, 5, 6, 7, 8])
+    ax1.tick_params(axis='y', labelsize=12.5)
     ax1.grid(True)
-    ax1.legend(loc='center right', framealpha=0.9)
-    ax1.set_ylim(0, 8.5)
 
-    # (b) Zipf Latency
-    for r in [0, 4000000, 2000000]:
-        sub = gz[gz['target_qps'] == r].sort_values('cache_size')
-        ax2.plot(x_pos, sub['lat_p50_ms']*1000.0, marker=markers[r], color=colors[r], label=labels[r], linewidth=2)
+    # (b) Empirical SmartNIC HW Hit Rate (%)
+    ax2.plot(x_pos, gz['hw_hit_pct'], label='Zipfian ISP (Top 32k, 1.92M q)', color='#2166ac', marker='*', linestyle='-', linewidth=2.8, markersize=9.5)
+    ax2.plot(x_pos, gu['hw_hit_pct'], label='Uniform Shuffled (Same 32k, 1.92M q)', color='#d95f02', marker='o', linestyle='-', linewidth=2.8, markersize=7.5)
+    ax2.fill_between(x_pos, gu['hw_hit_pct'], gz['hw_hit_pct'], color='#2166ac', alpha=0.07)
+    ax2.annotate('78.1%', xy=(0, gz['hw_hit_pct'].iloc[0]), xytext=(8, -14), textcoords='offset points', ha='left', fontsize=10.5, fontweight='bold', color='#2166ac')
+    ax2.annotate('6.9%',  xy=(0, gu['hw_hit_pct'].iloc[0]), xytext=(8, 6), textcoords='offset points', ha='left', fontsize=10.5, fontweight='bold', color='#b34c00')
+    ax2.annotate('50.0%', xy=(4, gu['hw_hit_pct'].iloc[4]), xytext=(-12, 7), textcoords='offset points', ha='center', fontsize=10.5, fontweight='bold', color='#b34c00')
+    ax2.annotate('100%',  xy=(5, 100.0), xytext=(-10, 6), textcoords='offset points', ha='right', fontsize=10.5, fontweight='bold', color='#2166ac')
+    ax2.set_title('(b) Empirical HW Hit Rate (%)', fontweight='bold', fontsize=14.5)
+    ax2.set_xlabel('L1 Cache Size (% of 32k Working Set)', fontweight='bold', fontsize=12.5)
+    ax2.set_ylabel('SmartNIC Hit Rate (%)', fontweight='bold', fontsize=13)
     ax2.set_xticks(x_pos)
-    ax2.set_xticklabels(size_labels)
-    ax2.set_ylabel(r'Median Latency $p_{50}$ ($\mu$s)')
-    ax2.set_title('(b) Zipfian Workload: Median Latency $p_{50}$')
+    ax2.set_xticklabels(size_labels, fontsize=11)
+    ax2.set_ylim(0, 112)
+    ax2.set_yticks([0, 20, 40, 60, 80, 100])
+    ax2.tick_params(axis='y', labelsize=12.5)
     ax2.grid(True)
-    ax2.legend(loc='upper right', framealpha=0.9)
 
-    # (c) Uniform Throughput
-    for r in [0, 4000000, 2000000]:
-        sub = gu[gu['target_qps'] == r].sort_values('cache_size')
-        ax3.plot(x_pos, sub['achieved_qps']/1e6, marker=markers[r], color=colors[r], label=labels[r], linewidth=2)
+    # (c) Packet Loss (%)
+    ax3.plot(x_pos, gz['loss_pct'], label='Zipfian ISP (Top 32k, 1.92M q)', color='#2166ac', marker='*', linestyle='-', linewidth=2.8, markersize=9.5)
+    ax3.plot(x_pos, gu['loss_pct'], label='Uniform Shuffled (Same 32k, 1.92M q)', color='#d95f02', marker='o', linestyle='-', linewidth=2.8, markersize=7.5)
+    ax3.fill_between(x_pos, gz['loss_pct'], gu['loss_pct'], color='#d95f02', alpha=0.08)
+    ax3.axhline(y=5.0, color='red', linestyle=':', linewidth=1.6, label='SLA Limit (5% Loss)')
+    ax3.annotate('55.4%', xy=(0, gu['loss_pct'].iloc[0]), xytext=(8, 5), textcoords='offset points', ha='left', fontsize=10.5, fontweight='bold', color='#b34c00')
+    ax3.annotate('1.7%',  xy=(4, gu['loss_pct'].iloc[4]), xytext=(0, 9), textcoords='offset points', ha='center', fontsize=10.5, fontweight='bold', color='#b34c00')
+    ax3.annotate('1.8%',  xy=(5, gu['loss_pct'].iloc[5]), xytext=(-2, 9), textcoords='offset points', ha='right', fontsize=10.5, fontweight='bold', color='#b34c00')
+    ax3.annotate('1.6–1.8%', xy=(1.8, 1.7), xytext=(0, 10), textcoords='offset points', ha='center', fontsize=10.5, fontweight='bold', color='#2166ac')
+    ax3.set_title('(c) Packet Loss Rate (%)', fontweight='bold', fontsize=14.5)
+    ax3.set_xlabel('L1 Cache Size (% of 32k Working Set)', fontweight='bold', fontsize=12.5)
+    ax3.set_ylabel('Packet Loss (%)', fontweight='bold', fontsize=13)
     ax3.set_xticks(x_pos)
-    ax3.set_xticklabels(size_labels)
-    ax3.set_xlabel('SmartNIC Hardware Cache Entries (L1 Table Size)')
-    ax3.set_ylabel('Throughput (MQPS)')
-    ax3.set_title('(c) Uniform Stress Workload: Throughput (3.1% to 100% Hits)')
+    ax3.set_xticklabels(size_labels, fontsize=11)
+    ax3.set_ylim(0, 66)
+    ax3.set_yticks([0, 15, 30, 45, 60])
+    ax3.tick_params(axis='y', labelsize=12.5)
     ax3.grid(True)
-    ax3.legend(loc='upper left', framealpha=0.9)
-    ax3.set_ylim(0, 8.5)
 
-    # (d) Uniform Latency
-    for r in [0, 4000000, 2000000]:
-        sub = gu[gu['target_qps'] == r].sort_values('cache_size')
-        ax4.plot(x_pos, sub['lat_p50_ms']*1000.0, marker=markers[r], color=colors[r], label=labels[r], linewidth=2)
-    ax4.set_xticks(x_pos)
-    ax4.set_xticklabels(size_labels)
-    ax4.set_xlabel('SmartNIC Hardware Cache Entries (L1 Table Size)')
-    ax4.set_ylabel(r'Median Latency $p_{50}$ ($\mu$s, log scale)')
-    ax4.set_yscale('log')
-    ax4.set_title('(d) Uniform Stress Workload: Median Latency ($27\\times$ Drop)')
-    ax4.grid(True, which='both')
-    ax4.legend(loc='upper right', framealpha=0.9)
+    handles, labels = ax1.get_legend_handles_labels()
+    h3, l3 = ax3.get_legend_handles_labels()
+    handles.append(h3[-1])
+    labels.append(l3[-1])
 
+    fig.legend(handles, labels, loc='lower center', bbox_to_anchor=(0.5, -0.14),
+               ncol=3, framealpha=0.95, facecolor='white', edgecolor='#cccccc', fontsize=12.5)
+    plt.tight_layout(rect=[0, 0.08, 1, 1])
+    save_fig(fig, base_name)
+
+def plot_3tier_offload_progression(base_name="3tier_offload_progression_1x3"):
+    csv_path = os.path.join(PROJECT_ROOT, "official_results/12_cache_size_sensitivity/raw_3tier_offload_progression.csv")
+    df = pd.read_csv(csv_path)
+    order = ['0k_0k', '64_128', '256_512', '1k_2k', '2k_4k', '4k_8k', '8k_16k', '16k_32k', '32k_all']
+    x_labels = ['0+0\n(Knot)', '64\n+128', '256\n+512', '1k\n+2k', '2k\n+4k', '4k\n+8k', '8k\n+16k', '16k\n+32k', '32k\n+51k']
+
+    g = df.groupby('tier').agg(
+        qps=('achieved_qps', 'median'),
+        loss=('loss_pct', 'median'),
+        p99=('lat_p99_ms', 'median'),
+        knot_cpu=('knot_cpu_pct', 'median')
+    ).reindex(order).reset_index()
+
+    x = np.arange(len(order))
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(16.8, 4.7))
+
+    # (a) Sustained Throughput (MQPS)
+    qps_m = g['qps'].values / 1e6
+    bars = ax1.bar(x, qps_m, width=0.62, color=['#66a61e'] + ['#2166ac']*8, alpha=0.88, edgecolor='#222222', linewidth=0.9)
+    for i, v in enumerate(qps_m):
+        ax1.annotate(f'{v:.2f}', xy=(x[i], v), xytext=(0, 4), textcoords='offset points',
+                     ha='center', va='bottom', fontsize=10.8, fontweight='bold', color='#1a1a1a')
+    ax1.annotate('73× speedup', xy=(7.8, 8.45), xytext=(2.2, 8.65),
+                 arrowprops=dict(arrowstyle='->', color='#2166ac', lw=1.8),
+                 fontsize=12.5, fontweight='bold', color='#2166ac', ha='center',
+                 bbox=dict(boxstyle='round,pad=0.25', facecolor='#f0f6fc', edgecolor='#2166ac'))
+    ax1.set_title('(a) Sustained Throughput (MQPS)', fontweight='bold', fontsize=17)
+    ax1.set_xlabel('L1 (HW) + L2 (Driver) Cache Size', fontweight='bold', fontsize=15)
+    ax1.set_ylabel('Throughput (MQPS)', fontweight='bold', fontsize=15.5)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(x_labels, fontsize=11.5)
+    ax1.set_ylim(0, 9.8)
+    ax1.set_yticks([0, 2, 4, 6, 8])
+    ax1.tick_params(axis='y', labelsize=14.5)
+    ax1.grid(True, axis='y')
+
+    # (b) Packet Loss Rate (%)
+    loss_v = g['loss'].values
+    ax2.plot(x, loss_v, color='#d95f02', marker='o', linestyle='-', linewidth=3.0, markersize=8.0, label='Packet Loss (%)')
+    ax2.fill_between(x, 0, loss_v, color='#d95f02', alpha=0.10)
+    ax2.axhline(y=5.0, color='red', linestyle=':', linewidth=1.8, label='SLA Limit (5% Loss)')
+    ax2.annotate('98.8%', xy=(0, loss_v[0]), xytext=(10, -5), textcoords='offset points', ha='left', fontsize=12, fontweight='bold', color='#b34c00')
+    ax2.annotate('44.5%', xy=(1, loss_v[1]), xytext=(10, 4), textcoords='offset points', ha='left', fontsize=11.5, fontweight='bold', color='#b34c00')
+    ax2.annotate('1.7%',  xy=(8, loss_v[8]), xytext=(-4, 10), textcoords='offset points', ha='right', fontsize=12, fontweight='bold', color='#b34c00')
+    ax2.set_title('(b) Packet Loss Rate (%)', fontweight='bold', fontsize=17)
+    ax2.set_xlabel('L1 (HW) + L2 (Driver) Cache Size', fontweight='bold', fontsize=15)
+    ax2.set_ylabel('Packet Loss (%)', fontweight='bold', fontsize=15.5)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(x_labels, fontsize=11.5)
+    ax2.set_ylim(0, 108)
+    ax2.set_yticks([0, 20, 40, 60, 80, 100])
+    ax2.tick_params(axis='y', labelsize=14.5)
+    ax2.grid(True)
+
+    # (c) L3 Knot CPU (%) + Tail Latency p99 (Log us)
+    knot_cpu = g['knot_cpu'].values
+    p99_us = g['p99'].values * 1000.0
+    b_cpu = ax3.bar(x, knot_cpu, width=0.56, color='#7570b3', alpha=0.55, edgecolor='#4a4480', linewidth=0.9, label='L3 Knot CPU (%)')
+    ax3.set_ylabel('L3 Knot CPU (%)', fontweight='bold', fontsize=15.5, color='#4a4480')
+    ax3.set_ylim(0, 112)
+    ax3.set_yticks([0, 25, 50, 75, 100])
+    ax3.tick_params(axis='y', labelsize=14.5, labelcolor='#4a4480')
+    ax3.set_xticks(x)
+    ax3.set_xticklabels(x_labels, fontsize=11.5)
+    ax3.set_xlabel('L1 (HW) + L2 (Driver) Cache Size', fontweight='bold', fontsize=15)
+    ax3.set_title(r'(c) L3 Knot CPU & Tail $p_{99}$', fontweight='bold', fontsize=17)
+    ax3.grid(True, axis='y')
+
+    ax3_r = ax3.twinx()
+    l_p99 = ax3_r.plot(x, p99_us, color='#1b9e77', marker='s', linestyle='-', linewidth=2.8, markersize=7.5, label=r'Tail Latency $p_{99}$ ($\mu$s)')
+    ax3_r.set_yscale('log')
+    ax3_r.set_ylim(80, 14000)
+    ax3_r.set_yticks([100, 300, 1000, 3000, 10000])
+    ax3_r.get_yaxis().set_major_formatter(ticker.ScalarFormatter())
+    ax3_r.set_ylabel(r'Tail $p_{99}$ (Log $\mu$s)', fontweight='bold', fontsize=15, color='#126e52')
+    ax3_r.tick_params(axis='y', labelsize=13.5, labelcolor='#126e52')
+    ax3_r.annotate('7.72 ms', xy=(0, p99_us[0]), xytext=(14, -5), textcoords='offset points', ha='left', fontsize=11.5, fontweight='bold', color='#126e52')
+    ax3_r.annotate('163 µs (47×)', xy=(8, p99_us[8]), xytext=(-4, 14), textcoords='offset points', ha='right', fontsize=11.5, fontweight='bold', color='#126e52')
+
+    # Single unified external legend below (2 balanced rows, large font)
+    h_all = [bars[1], ax2.get_lines()[0], ax2.get_lines()[1], b_cpu, l_p99[0]]
+    l_all = ['Throughput (MQPS)', 'Packet Loss (%)', 'SLA Limit (5% Loss)', 'L3 Knot CPU (%)', r'Tail Latency $p_{99}$ ($\mu$s)']
+    fig.legend(h_all, l_all, loc='lower center', bbox_to_anchor=(0.5, -0.19),
+               ncol=3, framealpha=0.95, facecolor='white', edgecolor='#cccccc', fontsize=14.5)
+    plt.tight_layout(rect=[0, 0.13, 1, 1])
     save_fig(fig, base_name)
 
 def main():
